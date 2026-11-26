@@ -101,7 +101,7 @@ jobs:
 
   # Windows
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,6 +122,9 @@ jobs:
       - run: dart pub global activate flutter_distributor
 
       - name: Build Windows
+        env:
+          # flutter_inappwebview_windows 使用了已弃用的 <experimental/coroutine>，新版 MSVC 会直接报错
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: |
           cd simple_live_app
           flutter_distributor package --platform windows --targets zip --skip-clean
