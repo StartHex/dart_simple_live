@@ -1,0 +1,132 @@
+name: build-all-platforms
+
+# 手动触发：在 Actions 页面选择本工作流 -> Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "要编译的分支 (master=稳定版, dev=开发版)"
+        required: true
+        default: "master"
+
+jobs:
+  # Android、iOS、macOS
+  build-mac-ios-android:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "17"
+          cache: "gradle"
+
+      # APK 签名：有 KEYSTORE_BASE64 等 secrets 就用它们，否则临时生成一个自签名证书
+      - name: Prepare Android signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          KS="$RUNNER_TEMP/keystore.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS"
+          else
+            STORE_PASSWORD=simplelive; KEY_PASSWORD=simplelive; KEY_ALIAS=simplelive
+            keytool -genkeypair -v -keystore "$KS" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -dname "CN=Simple Live Fork, OU=Build, O=Fork, C=CN"
+          fi
+          {
+            echo "storeFile=$KS"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+          } > simple_live_app/android/key.properties
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.x"
+          cache: true
+
+      - run: flutter config --enable-macos-desktop
+
+      - name: Restore packages
+        run: |
+          cd simple_live_app
+          flutter pub get
+
+      - run: npm install -g appdmg
+      - run: dart pub global activate flutter_distributor
+
+      - name: Build APK
+        run: |
+          cd simple_live_app
+          flutter build apk --release --split-per-abi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: simple_live_app/build/app/outputs/flutter-apk/*-release.apk
+
+      - name: Build iOS (unsigned)
+        run: |
+          cd simple_live_app
+          flutter build ios --release --no-codesign
+          cd build/ios/iphoneos
+          mkdir Payload
+          cp -R Runner.app Payload/Runner.app
+          zip -q -r simple_live_ios_no_sign.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: simple_live_app/build/ios/iphoneos/simple_live_ios_no_sign.ipa
+
+      - name: Build macOS
+        run: |
+          cd simple_live_app
+          flutter_distributor package --platform macos --targets dmg,zip --skip-clean
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            simple_live_app/build/dist/*/*.dmg
+            simple_live_app/build/dist/*/*.zip
+
+  # Windows
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.x"
+          cache: true
+
+      - run: flutter config --enable-windows-desktop
+
+      - name: Restore packages
+        run: |
+          cd simple_live_app
+          flutter pub get
+
+      - run: dart pub global activate flutter_distributor
+
+      - name: Build Windows
+        run: |
+          cd simple_live_app
+          flutter_distributor package --platform windows --targets zip --skip-clean
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: simple_live_app/build/dist/*/*.zip
