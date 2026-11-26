@@ -8,10 +8,15 @@ on:
         description: "要编译的分支 (master=稳定版, dev=开发版)"
         required: true
         default: "master"
+      platforms:
+        description: "要编译的平台，逗号分隔: android,ios-macos,windows 或 all"
+        required: true
+        default: "all"
 
 jobs:
   # Android（Linux 机器，不占用紧张的 macOS 机器）
   build-android:
+    if: inputs.platforms == 'all' || contains(inputs.platforms, 'android')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +75,7 @@ jobs:
 
   # iOS、macOS
   build-ios-macos:
+    if: inputs.platforms == 'all' || contains(inputs.platforms, 'ios-macos')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -119,6 +125,7 @@ jobs:
 
   # Windows
   build-windows:
+    if: inputs.platforms == 'all' || contains(inputs.platforms, 'windows')
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
